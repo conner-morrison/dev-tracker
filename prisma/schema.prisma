@@ -1,0 +1,91 @@
+// This is your Prisma schema file,
+// learn more about it in the docs: https://pris.ly/d/prisma-schema
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// For Mistakes page (and "unfixed from last week" in new record)
+model Mistake {
+  id          String   @id @default(cuid())
+  description String   @db.Text
+  fixed       Boolean  @default(false)
+  createdAt   DateTime @default(now())
+
+  previousRecordRefs RecordPreviousMistake[]
+}
+
+// Weekly record (one per week)
+model Record {
+  id          String   @id @default(cuid())
+  title       String
+  writtenDate DateTime
+  weekEndDate DateTime // Sunday
+  weekNumber  Int      // 1, 2, 3... from first record
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  tasks             RecordTask[]
+  previousMistakes  RecordPreviousMistake[]
+  review            RecordReview?
+}
+
+model RecordTask {
+  id       String  @id @default(cuid())
+  recordId String
+  record   Record  @relation(fields: [recordId], references: [id], onDelete: Cascade)
+  label    String  @db.Text
+  order    Int     @default(0)
+
+  taskReviews RecordTaskReview[]
+}
+
+// Unfixed mistakes carried into this record from last week
+model RecordPreviousMistake {
+  id        String  @id @default(cuid())
+  recordId  String
+  record    Record  @relation(fields: [recordId], references: [id], onDelete: Cascade)
+  mistakeId String
+  mistake   Mistake @relation(fields: [mistakeId], references: [id], onDelete: Cascade)
+
+  @@unique([recordId, mistakeId])
+}
+
+// "Check" result: what you did, what you corrected, new mistakes, reason, task completion + links
+model RecordReview {
+  id                  String   @id @default(cuid())
+  recordId            String   @unique
+  record              Record   @relation(fields: [recordId], references: [id], onDelete: Cascade)
+  whatIDidMore        String?  @db.Text
+  reason              String?  @db.Text
+  mistakesCorrected  String?  @db.Text
+  mistakesNotCorrected String? @db.Text
+  newMistakesMade     String?  @db.Text
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @updatedAt
+
+  taskReviews RecordTaskReview[]
+}
+
+model RecordTaskReview {
+  id        String   @id @default(cuid())
+  reviewId  String
+  review    RecordReview @relation(fields: [reviewId], references: [id], onDelete: Cascade)
+  taskId    String
+  task      RecordTask  @relation(fields: [taskId], references: [id], onDelete: Cascade)
+  done      Boolean  @default(false)
+
+  links TaskReviewLink[]
+}
+
+model TaskReviewLink {
+  id            String   @id @default(cuid())
+  taskReviewId  String
+  taskReview    RecordTaskReview @relation(fields: [taskReviewId], references: [id], onDelete: Cascade)
+  url           String
+}
