@@ -101,7 +101,7 @@ export default function ViewRecordPage({
               {record.title}
             </h1>
             <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-1">
-              Written: {record.writtenDate.slice(0, 10)} · Week end: {record.weekEndDate.slice(0, 10)}
+              Week end (Sunday): {record.weekEndDate.slice(0, 10)}
             </p>
           </div>
 

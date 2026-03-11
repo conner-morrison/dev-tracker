@@ -6,14 +6,21 @@ export async function GET(
   _req: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
-  const { id: recordId } = await params
-  const review = await prisma.recordReview.findUnique({
-    where: { recordId },
-    include: {
-      taskReviews: { include: { task: true, links: true } }
-    }
-  })
-  return NextResponse.json(review)
+  try {
+    const { id: recordId } = await params
+    const review = await prisma.recordReview.findUnique({
+      where: { recordId },
+      include: {
+        taskReviews: { include: { task: true, links: true } }
+      }
+    })
+    return NextResponse.json(review)
+  } catch {
+    return NextResponse.json(
+      { error: "Database unavailable. Is PostgreSQL running on localhost:5432?" },
+      { status: 503 }
+    )
+  }
 }
 
 // PUT: create or update review (check result)
@@ -21,6 +28,7 @@ export async function PUT(
   req: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
+  try {
   const { id: recordId } = await params
   const body = await req.json()
 
@@ -83,4 +91,10 @@ export async function PUT(
   })
 
   return NextResponse.json(updated)
+  } catch {
+    return NextResponse.json(
+      { error: "Database unavailable. Is PostgreSQL running on localhost:5432?" },
+      { status: 503 }
+    )
+  }
 }

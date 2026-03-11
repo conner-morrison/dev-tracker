@@ -5,70 +5,80 @@ export async function GET(req: Request) {
   const { searchParams } = new URL(req.url)
   const q = searchParams.get("q")?.trim() || ""
 
-  const records = await prisma.record.findMany({
-    orderBy: { weekEndDate: "desc" },
-    include: {
-      tasks: { orderBy: { order: "asc" } },
-      previousMistakes: { include: { mistake: true } },
-      review: true
+  try {
+    const records = await prisma.record.findMany({
+      orderBy: { weekEndDate: "desc" },
+      include: {
+        tasks: { orderBy: { order: "asc" } },
+        previousMistakes: { include: { mistake: true } },
+        review: true
+      }
+    })
+
+    if (q) {
+      const lower = q.toLowerCase()
+      const filtered = records.filter(
+        (r) =>
+          r.title.toLowerCase().includes(lower) ||
+          r.tasks.some((t) => t.label.toLowerCase().includes(lower))
+      )
+      return NextResponse.json(filtered)
     }
-  })
 
-  if (q) {
-    const lower = q.toLowerCase()
-    const filtered = records.filter(
-      (r) =>
-        r.title.toLowerCase().includes(lower) ||
-        r.tasks.some((t) => t.label.toLowerCase().includes(lower))
-    )
-    return NextResponse.json(filtered)
+    return NextResponse.json(records)
+  } catch {
+    return NextResponse.json([])
   }
-
-  return NextResponse.json(records)
 }
 
 export async function POST(req: Request) {
-  const body = await req.json()
+  try {
+    const body = await req.json()
 
-  const writtenDate = body.writtenDate ? new Date(body.writtenDate) : new Date()
-  const weekEndDate = body.weekEndDate ? new Date(body.weekEndDate) : getSunday(new Date())
+    const weekEndDate = body.weekEndDate ? new Date(body.weekEndDate) : getSunday(new Date())
 
-  const firstRecord = await prisma.record.findFirst({ orderBy: { weekEndDate: "asc" } })
-  const nextWeek =
-    firstRecord == null
-      ? 1
-      : (await prisma.record.aggregate({ _max: { weekNumber: true } }))._max.weekNumber! + 1
-  const weekNumber = body.weekNumber ?? nextWeek
+    const firstRecord = await prisma.record.findFirst({ orderBy: { weekEndDate: "asc" } })
+    const nextWeek =
+      firstRecord == null
+        ? 1
+        : (await prisma.record.aggregate({ _max: { weekNumber: true } }))._max.weekNumber! + 1
+    const writtenDate = body.writtenDate ? new Date(body.writtenDate) : weekEndDate
+    const weekNumber = body.weekNumber ?? nextWeek
 
-  const title =
-    body.title?.trim() ||
-    `${weekEndDate.toISOString().slice(0, 10)} — Week ${weekNumber}`
+    const title =
+      body.title?.trim() || `Week ${weekNumber}`
 
-  const record = await prisma.record.create({
-    data: {
-      title,
-      writtenDate,
-      weekEndDate,
-      weekNumber,
-      tasks: {
-        create: (body.tasks || []).map((label: string, order: number) => ({
-          label: String(label).trim() || "Task",
-          order
-        }))
+    const record = await prisma.record.create({
+      data: {
+        title,
+        writtenDate,
+        weekEndDate,
+        weekNumber,
+        tasks: {
+          create: (body.tasks || []).map((label: string, order: number) => ({
+            label: String(label).trim() || "Task",
+            order
+          }))
+        },
+        previousMistakes: body.previousMistakeIds?.length
+          ? {
+              create: body.previousMistakeIds.map((mistakeId: string) => ({ mistakeId }))
+            }
+          : undefined
       },
-      previousMistakes: body.previousMistakeIds?.length
-        ? {
-            create: body.previousMistakeIds.map((mistakeId: string) => ({ mistakeId }))
-          }
-        : undefined
-    },
-    include: {
-      tasks: { orderBy: { order: "asc" } },
-      previousMistakes: { include: { mistake: true } }
-    }
-  })
+      include: {
+        tasks: { orderBy: { order: "asc" } },
+        previousMistakes: { include: { mistake: true } }
+      }
+    })
 
-  return NextResponse.json(record)
+    return NextResponse.json(record)
+  } catch {
+    return NextResponse.json(
+      { error: "Database unavailable. Is PostgreSQL running on localhost:5432?" },
+      { status: 503 }
+    )
+  }
 }
 
 function getSunday(d: Date) {

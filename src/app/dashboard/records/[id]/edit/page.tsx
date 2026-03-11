@@ -27,8 +27,6 @@ export default function EditRecordPage({
   const [loading, setLoading] = useState(true)
   const [resolvedId, setResolvedId] = useState<string | null>(null)
 
-  const [title, setTitle] = useState("")
-  const [writtenDate, setWrittenDate] = useState("")
   const [weekEndDate, setWeekEndDate] = useState("")
   const [tasks, setTasks] = useState<string[]>([])
   const [previousMistakeIds, setPreviousMistakeIds] = useState<string[]>([])
@@ -50,8 +48,6 @@ export default function EditRecordPage({
         return
       }
       setRecord(rec)
-      setTitle(rec.title)
-      setWrittenDate(rec.writtenDate?.slice(0, 10) ?? "")
       setWeekEndDate(rec.weekEndDate?.slice(0, 10) ?? "")
       setTasks(rec.tasks?.length ? rec.tasks.map((t: Task) => t.label) : [""])
       setPreviousMistakeIds(rec.previousMistakes?.map((pm: PreviousMistake) => pm.mistakeId) ?? [])
@@ -91,8 +87,8 @@ export default function EditRecordPage({
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({
-        title: title.trim(),
-        writtenDate: writtenDate || undefined,
+        title: `Week ${record.weekNumber}`,
+        writtenDate: weekEndDate || undefined,
         weekEndDate: weekEndDate || undefined,
         tasks: tasks.map((t) => t.trim()).filter(Boolean),
         previousMistakeIds
@@ -138,26 +134,12 @@ export default function EditRecordPage({
       <main className="max-w-2xl mx-auto px-4 py-8">
         <form onSubmit={submit} className="space-y-6">
           <div>
-            <label className="block text-sm font-medium text-zinc-700 dark:text-zinc-300 mb-1">
+            <p className="text-sm font-medium text-zinc-700 dark:text-zinc-300 mb-1">
               Title
-            </label>
-            <input
-              type="text"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              className="w-full rounded-lg border border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-800 px-4 py-2 text-zinc-900 dark:text-zinc-100"
-            />
-          </div>
-          <div>
-            <label className="block text-sm font-medium text-zinc-700 dark:text-zinc-300 mb-1">
-              Written date
-            </label>
-            <input
-              type="date"
-              value={writtenDate}
-              onChange={(e) => setWrittenDate(e.target.value)}
-              className="w-full rounded-lg border border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-800 px-4 py-2 text-zinc-900 dark:text-zinc-100"
-            />
+            </p>
+            <p className="text-lg font-semibold text-zinc-900 dark:text-zinc-100">
+              Week {record.weekNumber}
+            </p>
           </div>
           <div>
             <label className="block text-sm font-medium text-zinc-700 dark:text-zinc-300 mb-1">

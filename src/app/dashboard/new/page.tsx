@@ -9,8 +9,6 @@ type Mistake = { id: string; description: string; fixed: boolean }
 export default function NewRecordPage() {
   const router = useRouter()
   const [weekEndDate, setWeekEndDate] = useState("")
-  const [writtenDate, setWrittenDate] = useState("")
-  const [title, setTitle] = useState("")
   const [tasks, setTasks] = useState<string[]>([""])
   const [previousMistakeIds, setPreviousMistakeIds] = useState<string[]>([])
   const [unfixedMistakes, setUnfixedMistakes] = useState<Mistake[]>([])
@@ -24,20 +22,17 @@ export default function NewRecordPage() {
   }, [])
 
   useEffect(() => {
-    const date = weekEndDate || writtenDate || new Date().toISOString().slice(0, 10)
+    const date = weekEndDate || new Date().toISOString().slice(0, 10)
     fetch(`/api/week-number?date=${date}`)
       .then((r) => r.json())
       .then((d) => setWeekLabel({ weekNumber: d.weekNumber, weekEndDate: d.weekEndDate || "" }))
-  }, [weekEndDate, writtenDate])
+  }, [weekEndDate])
 
   useEffect(() => {
     if (weekLabel?.weekEndDate && !weekEndDate) setWeekEndDate(weekLabel.weekEndDate)
   }, [weekLabel?.weekEndDate])
 
-  const defaultTitle =
-    weekLabel && (weekEndDate || weekLabel.weekEndDate)
-      ? `${weekEndDate || weekLabel.weekEndDate} — Week ${weekLabel.weekNumber}`
-      : ""
+  const defaultTitle = weekLabel ? `Week ${weekLabel.weekNumber}` : ""
 
   function addTask() {
     setTasks((t) => [...t, ""])
@@ -65,10 +60,11 @@ export default function NewRecordPage() {
   async function submit(e: React.FormEvent) {
     e.preventDefault()
     setSaving(true)
+    const weekEnd = weekEndDate || weekLabel?.weekEndDate || getDefaultSunday()
     const payload = {
-      title: title.trim() || defaultTitle,
-      writtenDate: writtenDate || new Date().toISOString().slice(0, 10),
-      weekEndDate: weekEndDate || weekLabel?.weekEndDate || getDefaultSunday(),
+      title: defaultTitle || `Week ${weekLabel?.weekNumber ?? 1}`,
+      writtenDate: weekEnd,
+      weekEndDate: weekEnd,
       tasks: tasks.map((t) => t.trim()).filter(Boolean),
       previousMistakeIds
     }
@@ -79,6 +75,10 @@ export default function NewRecordPage() {
     })
     if (!res.ok) {
       setSaving(false)
+      const data = await res.json().catch(() => ({}))
+      if (res.status === 503) {
+        alert(data.error || "Database unavailable. Start PostgreSQL and try again.")
+      }
       return
     }
     const record = await res.json()
@@ -104,40 +104,20 @@ export default function NewRecordPage() {
       <main className="max-w-2xl mx-auto px-4 py-8">
         <form onSubmit={submit} className="space-y-6">
           <div>
-            <label className="block text-sm font-medium text-zinc-700 dark:text-zinc-300 mb-1">
-              Title (from week end date + week number)
-            </label>
-            <input
-              type="text"
-              value={title || defaultTitle}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder={defaultTitle || "e.g. 2025-03-09 — Week 5"}
-              className="w-full rounded-lg border border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-800 px-4 py-2 text-zinc-900 dark:text-zinc-100"
-            />
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-zinc-700 dark:text-zinc-300 mb-1">
-              Written date
-            </label>
-            <input
-              type="date"
-              value={writtenDate}
-              onChange={(e) => setWrittenDate(e.target.value)}
-              className="w-full rounded-lg border border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-800 px-4 py-2 text-zinc-900 dark:text-zinc-100"
-            />
-          </div>
-
-          <div>
-            <label className="block text-sm font-medium text-zinc-700 dark:text-zinc-300 mb-1">
+            <p className="text-sm font-medium text-zinc-700 dark:text-zinc-300 mb-1">
               Week end (Sunday)
-            </label>
+            </p>
             <input
               type="date"
               value={weekEndDate}
               onChange={(e) => setWeekEndDate(e.target.value)}
               className="w-full rounded-lg border border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-800 px-4 py-2 text-zinc-900 dark:text-zinc-100"
             />
+            {weekEndDate && (
+              <p className="mt-2 text-sm text-zinc-500 dark:text-zinc-400">
+                Title will be: <strong>{defaultTitle}</strong>
+              </p>
+            )}
           </div>
 
           <div>
