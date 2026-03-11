@@ -17,7 +17,7 @@ type Record = {
   review?: {
     whatIDidMore: string | null
     reason: string | null
-    whatIDidMoreItems: Array<{ id: string; order: number; label: string; link: string | null }>
+    whatIDidMoreItems: Array<{ id: string; order: number; label: string; links: { url: string }[] }>
     mistakeItems: Array<{
       id: string
       description: string
@@ -141,12 +141,21 @@ export default function ViewRecordPage({
                   <ul className="space-y-1 text-zinc-700 dark:text-zinc-300">
                     {record.review.whatIDidMoreItems.map((item) => (
                       <li key={item.id}>
-                        {item.link ? (
-                          <a href={item.link} target="_blank" rel="noopener noreferrer" className="text-blue-600 hover:underline">
-                            {item.label}
-                          </a>
-                        ) : (
-                          item.label
+                        {item.label}
+                        {item.links?.length > 0 && (
+                          <span className="ml-2 text-xs">
+                            {item.links.map((l, i) => (
+                              <a
+                                key={i}
+                                href={l.url}
+                                target="_blank"
+                                rel="noopener noreferrer"
+                                className="text-blue-600 hover:underline ml-1"
+                              >
+                                Link
+                              </a>
+                            ))}
+                          </span>
                         )}
                       </li>
                     ))}

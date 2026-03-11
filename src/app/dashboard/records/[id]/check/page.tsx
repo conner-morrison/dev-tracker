@@ -5,12 +5,13 @@ import { useRouter } from "next/navigation"
 import Link from "next/link"
 
 type Task = { id: string; label: string; order: number }
-type Record = {
+type RecordData = {
   id: string
   title: string
   tasks: Task[]
   review?: {
     id: string
+    reason: string | null
     taskReviews: Array<{
       id: string
       taskId: string
@@ -18,7 +19,7 @@ type Record = {
       task: Task
       links: { id: string; url: string }[]
     }>
-    whatIDidMoreItems: Array<{ id: string; order: number; label: string; link: string | null }>
+    whatIDidMoreItems: Array<{ id: string; order: number; label: string; links: { url: string }[] }>
     mistakeItems: Array<{
       id: string
       description: string
@@ -30,7 +31,7 @@ type Record = {
   }
 }
 
-type WhatIDidMoreForm = { label: string; link: string; showLinkInput: boolean }
+type WhatIDidMoreForm = { label: string; links: string[] }
 
 type MistakeItemForm = {
   description: string
@@ -46,11 +47,12 @@ export default function CheckRecordPage({
 }) {
   const { id: resolvedId } = use(params)
   const router = useRouter()
-  const [record, setRecord] = useState<Record | null>(null)
+  const [record, setRecord] = useState<RecordData | null>(null)
   const [previousWeekMistakes, setPreviousWeekMistakes] = useState<Array<{ description: string; reason: string }>>([])
   const [loading, setLoading] = useState(true)
 
-  const [whatIDidMoreItems, setWhatIDidMoreItems] = useState<WhatIDidMoreForm[]>([{ label: "", link: "", showLinkInput: false }])
+  const [whatIDidMoreItems, setWhatIDidMoreItems] = useState<WhatIDidMoreForm[]>([{ label: "", links: [] }])
+  const [reason, setReason] = useState("")
   const [mistakeItems, setMistakeItems] = useState<MistakeItemForm[]>([])
   const [taskReviews, setTaskReviews] = useState<Record<string, { done: boolean; links: string[] }>>({})
   const [saving, setSaving] = useState(false)
@@ -75,12 +77,12 @@ export default function CheckRecordPage({
 
         const r = d.record
         if (r?.review) {
-          const items = (r.review.whatIDidMoreItems ?? []).map((x: { label: string; link: string | null }) => ({
+          setReason(r.review.reason ?? "")
+          const items = (r.review.whatIDidMoreItems ?? []).map((x: { label: string; links?: { url: string }[] }) => ({
             label: x.label,
-            link: x.link ?? "",
-            showLinkInput: !!(x.link && x.link.trim())
+            links: (x.links ?? []).map((l: { url: string }) => l.url)
           }))
-          setWhatIDidMoreItems(items.length ? items : [{ label: "", link: "", showLinkInput: false }])
+          setWhatIDidMoreItems(items.length ? items : [{ label: "", links: [] }])
           const mistakes: MistakeItemForm[] = (r.review.mistakeItems ?? []).map((m: { description: string; fixed: boolean; reason: string | null; isNewThisWeek: boolean }) => ({
             description: m.description,
             fixed: m.fixed,
@@ -97,7 +99,8 @@ export default function CheckRecordPage({
           }
           setTaskReviews(tr)
         } else {
-          setWhatIDidMoreItems([{ label: "", link: "", showLinkInput: false }])
+          setReason("")
+          setWhatIDidMoreItems([{ label: "", links: [] }])
           // Automatically load mistakes from previous week record's non-fixed mistake items
           const prev = d.previousWeekMistakes ?? []
           setMistakeItems(
@@ -120,15 +123,17 @@ export default function CheckRecordPage({
 
   useEffect(() => {
     if (!record) return
-    const next: Record<string, { done: boolean; links: string[] }> = { ...taskReviews }
-    let changed = false
-    for (const t of record.tasks) {
-      if (!(t.id in next)) {
-        next[t.id] = { done: false, links: [] }
-        changed = true
+    setTaskReviews((prev) => {
+      const next = { ...prev }
+      let changed = false
+      for (const t of record.tasks) {
+        if (!(t.id in next)) {
+          next[t.id] = { done: false, links: [] }
+          changed = true
+        }
       }
-    }
-    if (changed) setTaskReviews(next)
+      return changed ? next : prev
+    })
   }, [record?.tasks])
 
   if (loading || !record) {
@@ -149,19 +154,38 @@ export default function CheckRecordPage({
   }
 
   function addWhatIDidMore() {
-    setWhatIDidMoreItems((prev) => [...prev, { label: "", link: "", showLinkInput: false }])
+    setWhatIDidMoreItems((prev) => [...prev, { label: "", links: [] }])
   }
-  function setWhatIDidMore(i: number, field: "label" | "link", value: string) {
+  function setWhatIDidMoreLabel(i: number, value: string) {
     setWhatIDidMoreItems((prev) => {
       const next = [...prev]
-      next[i] = { ...next[i], [field]: value }
+      next[i] = { ...next[i], label: value }
       return next
     })
   }
-  function showLinkInputFor(i: number) {
+  function setWhatIDidMoreLink(i: number, linkIndex: number, value: string) {
     setWhatIDidMoreItems((prev) => {
       const next = [...prev]
-      next[i] = { ...next[i], showLinkInput: true }
+      const links = [...(next[i].links ?? [])]
+      links[linkIndex] = value
+      next[i] = { ...next[i], links }
+      return next
+    })
+  }
+  function addWhatIDidMoreLink(i: number) {
+    setWhatIDidMoreItems((prev) => {
+      const next = [...prev]
+      next[i] = { ...next[i], links: [...(next[i].links ?? []), ""] }
+      return next
+    })
+  }
+  function removeWhatIDidMoreLink(i: number, linkIndex: number) {
+    setWhatIDidMoreItems((prev) => {
+      const next = [...prev]
+      next[i] = {
+        ...next[i],
+        links: (next[i].links ?? []).filter((_, j) => j !== linkIndex)
+      }
       return next
     })
   }
@@ -212,10 +236,12 @@ export default function CheckRecordPage({
 
   async function submit(e: React.FormEvent) {
     e.preventDefault()
+    if (!record) return
     setSaving(true)
     const payload = {
+      reason: reason.trim() || null,
       whatIDidMoreItems: whatIDidMoreItems
-        .map((s) => ({ label: s.label.trim(), link: s.link.trim() || undefined }))
+        .map((s) => ({ label: s.label.trim(), links: (s.links ?? []).filter((u) => u.trim()) }))
         .filter((s) => s.label),
       mistakeItems: mistakeItems
         .filter((m) => m.description.trim())
@@ -321,6 +347,19 @@ export default function CheckRecordPage({
           </div>
 
           <div className="rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 p-6 space-y-4">
+            <label className="block font-medium text-zinc-900 dark:text-zinc-100">
+              Reason (optional)
+            </label>
+            <textarea
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              placeholder="Overall reason or notes..."
+              rows={3}
+              className="w-full rounded-lg border border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-800 px-4 py-2 text-zinc-900 dark:text-zinc-100"
+            />
+          </div>
+
+          <div className="rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 p-6 space-y-4">
             <div className="flex items-center justify-between">
               <h2 className="font-medium text-zinc-900 dark:text-zinc-100">
                 What I did more
@@ -340,19 +379,10 @@ export default function CheckRecordPage({
                     <input
                       type="text"
                       value={item.label}
-                      onChange={(e) => setWhatIDidMore(i, "label", e.target.value)}
+                      onChange={(e) => setWhatIDidMoreLabel(i, e.target.value)}
                       placeholder="What I did more..."
                       className="flex-1 rounded-lg border border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-800 px-4 py-2 text-zinc-900 dark:text-zinc-100"
                     />
-                    {!item.showLinkInput ? (
-                      <button
-                        type="button"
-                        onClick={() => showLinkInputFor(i)}
-                        className="text-sm font-medium text-blue-600 hover:text-blue-700 shrink-0 self-center"
-                      >
-                        + Add link
-                      </button>
-                    ) : null}
                     <button
                       type="button"
                       onClick={() => removeWhatIDidMore(i)}
@@ -361,15 +391,36 @@ export default function CheckRecordPage({
                       Remove
                     </button>
                   </div>
-                  {item.showLinkInput && (
-                    <input
-                      type="url"
-                      value={item.link}
-                      onChange={(e) => setWhatIDidMore(i, "link", e.target.value)}
-                      placeholder="Link (optional)"
-                      className="w-full rounded-lg border border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-800 px-4 py-1.5 text-sm text-zinc-900 dark:text-zinc-100"
-                    />
-                  )}
+                  <div className="pl-0 space-y-2">
+                    <div className="flex items-center gap-2">
+                      <span className="text-sm text-zinc-500 dark:text-zinc-400">Links</span>
+                      <button
+                        type="button"
+                        onClick={() => addWhatIDidMoreLink(i)}
+                        className="text-sm font-medium text-blue-600 hover:text-blue-700"
+                      >
+                        + Add link
+                      </button>
+                    </div>
+                    {(item.links ?? []).map((url, linkIdx) => (
+                      <div key={linkIdx} className="flex gap-2">
+                        <input
+                          type="url"
+                          value={url}
+                          onChange={(e) => setWhatIDidMoreLink(i, linkIdx, e.target.value)}
+                          placeholder="https://..."
+                          className="flex-1 rounded-lg border border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-800 px-4 py-1.5 text-sm text-zinc-900 dark:text-zinc-100"
+                        />
+                        <button
+                          type="button"
+                          onClick={() => removeWhatIDidMoreLink(i, linkIdx)}
+                          className="text-zinc-500 hover:text-red-600 shrink-0 self-center"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                    ))}
+                  </div>
                 </li>
               ))}
             </ul>
@@ -461,15 +512,6 @@ export default function CheckRecordPage({
                           placeholder="Mistake description"
                           className="flex-1 rounded-lg border border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-800 px-3 py-2 text-sm text-zinc-900 dark:text-zinc-100"
                         />
-                        <label className="flex items-center gap-1.5 shrink-0 text-sm text-zinc-700 dark:text-zinc-300">
-                          <input
-                            type="checkbox"
-                            checked={m.fixed}
-                            onChange={(e) => setMistakeItem(i, "fixed", e.target.checked)}
-                            className="rounded border-zinc-300"
-                          />
-                          Fixed
-                        </label>
                         <button
                           type="button"
                           onClick={() => removeMistakeItem(i)}

@@ -15,7 +15,7 @@ export async function GET(
         review: {
           include: {
             taskReviews: { include: { task: true, links: true } },
-            whatIDidMoreItems: { orderBy: { order: "asc" } },
+            whatIDidMoreItems: { orderBy: { order: "asc" }, include: { links: { orderBy: { order: "asc" } } } },
             mistakeItems: { orderBy: { order: "asc" } }
           }
         }

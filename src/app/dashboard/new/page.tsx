@@ -16,10 +16,16 @@ export default function NewRecordPage() {
   const [weekLabel, setWeekLabel] = useState<{ weekNumber: number; weekEndDate: string } | null>(null)
 
   useEffect(() => {
-    fetch("/api/mistakes?unfixed=true")
+    if (!weekEndDate) {
+      fetch("/api/mistakes?unfixed=true")
+        .then((r) => r.json())
+        .then(setUnfixedMistakes)
+      return
+    }
+    fetch(`/api/mistakes?unfixed=true&beforeWeekEndDate=${encodeURIComponent(weekEndDate)}`)
       .then((r) => r.json())
       .then(setUnfixedMistakes)
-  }, [])
+  }, [weekEndDate])
 
   useEffect(() => {
     const date = weekEndDate || new Date().toISOString().slice(0, 10)

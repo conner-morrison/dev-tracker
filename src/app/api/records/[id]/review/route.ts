@@ -11,7 +11,8 @@ export async function GET(
     const review = await prisma.recordReview.findUnique({
       where: { recordId },
       include: {
-        taskReviews: { include: { task: true, links: true } }
+        taskReviews: { include: { task: true, links: true } },
+        whatIDidMoreItems: { orderBy: { order: "asc" }, include: { links: { orderBy: { order: "asc" } } } }
       }
     })
     return NextResponse.json(review)
@@ -84,15 +85,23 @@ export async function PUT(
       }
     }
 
-    const whatIDidMoreItems = (body.whatIDidMoreItems || []) as Array<{ label?: string; link?: string } | string>
+    const whatIDidMoreItems = (body.whatIDidMoreItems || []) as Array<{ label?: string; links?: string[] } | string>
     for (let i = 0; i < whatIDidMoreItems.length; i++) {
       const raw = whatIDidMoreItems[i]
       const label = typeof raw === "string" ? raw.trim() : String(raw?.label ?? "").trim()
       if (!label) continue
-      const link = typeof raw === "object" && raw && "link" in raw ? String(raw.link ?? "").trim() || null : null
-      await prisma.reviewWhatIDidMore.create({
-        data: { reviewId: review.id, order: i, label, link }
+      const linkStrings =
+        typeof raw === "object" && raw && "links" in raw && Array.isArray(raw.links)
+          ? (raw.links as string[]).map((u) => String(u).trim()).filter(Boolean)
+          : []
+      const item = await prisma.reviewWhatIDidMore.create({
+        data: { reviewId: review.id, order: i, label }
       })
+      if (linkStrings.length) {
+        await prisma.reviewWhatIDidMoreLink.createMany({
+          data: linkStrings.map((url, j) => ({ itemId: item.id, order: j, url }))
+        })
+      }
     }
 
     const mistakeItems = (body.mistakeItems || []) as Array<{
@@ -139,7 +148,7 @@ export async function PUT(
       where: { recordId },
       include: {
         taskReviews: { include: { task: true, links: true } },
-        whatIDidMoreItems: { orderBy: { order: "asc" } },
+        whatIDidMoreItems: { orderBy: { order: "asc" }, include: { links: { orderBy: { order: "asc" } } } },
         mistakeItems: { orderBy: { order: "asc" } }
       }
     })

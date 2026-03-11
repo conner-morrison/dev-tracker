@@ -92,14 +92,22 @@ model TaskReviewLink {
   url           String
 }
 
-// "What I did more" list items (like tasks in new record form); each can have an optional link
+// "What I did more" list items; each can have multiple links
 model ReviewWhatIDidMore {
-  id       String   @id @default(cuid())
+  id     String   @id @default(cuid())
   reviewId String
   review   RecordReview @relation(fields: [reviewId], references: [id], onDelete: Cascade)
+  order  Int      @default(0)
+  label  String   @db.Text
+  links  ReviewWhatIDidMoreLink[]
+}
+
+model ReviewWhatIDidMoreLink {
+  id       String   @id @default(cuid())
+  itemId   String
+  item     ReviewWhatIDidMore @relation(fields: [itemId], references: [id], onDelete: Cascade)
   order    Int      @default(0)
-  label    String   @db.Text
-  link     String?  // optional URL
+  url      String
 }
 
 // Mistake item in a review: from previous week or new this week; each has Fixed + reason

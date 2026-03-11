@@ -16,7 +16,7 @@ export async function GET(
         review: {
           include: {
             taskReviews: { include: { task: true, links: true } },
-            whatIDidMoreItems: { orderBy: { order: "asc" } },
+            whatIDidMoreItems: { orderBy: { order: "asc" }, include: { links: { orderBy: { order: "asc" } } } },
             mistakeItems: { orderBy: { order: "asc" } }
           }
         }
@@ -28,19 +28,13 @@ export async function GET(
     }
 
     const thisSunday = new Date(record.weekEndDate)
-    const prevSunday = new Date(thisSunday)
-    prevSunday.setDate(prevSunday.getDate() - 7)
-    prevSunday.setHours(0, 0, 0, 0)
-    const prevSundayEnd = new Date(prevSunday)
-    prevSundayEnd.setDate(prevSundayEnd.getDate() + 1)
-
+    thisSunday.setHours(0, 0, 0, 0)
+    // Previous week = the most recent record whose weekEndDate is strictly before this record's week
     const previousWeekRecord = await prisma.record.findFirst({
       where: {
-        weekEndDate: {
-          gte: prevSunday,
-          lt: prevSundayEnd
-        }
+        weekEndDate: { lt: thisSunday }
       },
+      orderBy: { weekEndDate: "desc" },
       include: {
         review: {
           include: {
