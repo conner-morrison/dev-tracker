@@ -18,7 +18,7 @@ type Record = {
       task: Task
       links: { id: string; url: string }[]
     }>
-    whatIDidMoreItems: Array<{ id: string; order: number; label: string }>
+    whatIDidMoreItems: Array<{ id: string; order: number; label: string; link: string | null }>
     mistakeItems: Array<{
       id: string
       description: string
@@ -29,6 +29,8 @@ type Record = {
     }>
   }
 }
+
+type WhatIDidMoreForm = { label: string; link: string; showLinkInput: boolean }
 
 type MistakeItemForm = {
   description: string
@@ -48,7 +50,7 @@ export default function CheckRecordPage({
   const [previousWeekMistakes, setPreviousWeekMistakes] = useState<Array<{ description: string; reason: string }>>([])
   const [loading, setLoading] = useState(true)
 
-  const [whatIDidMoreItems, setWhatIDidMoreItems] = useState<string[]>([""])
+  const [whatIDidMoreItems, setWhatIDidMoreItems] = useState<WhatIDidMoreForm[]>([{ label: "", link: "", showLinkInput: false }])
   const [mistakeItems, setMistakeItems] = useState<MistakeItemForm[]>([])
   const [taskReviews, setTaskReviews] = useState<Record<string, { done: boolean; links: string[] }>>({})
   const [saving, setSaving] = useState(false)
@@ -73,8 +75,12 @@ export default function CheckRecordPage({
 
         const r = d.record
         if (r?.review) {
-          const items = (r.review.whatIDidMoreItems ?? []).map((x: { label: string }) => x.label)
-          setWhatIDidMoreItems(items.length ? items : [""])
+          const items = (r.review.whatIDidMoreItems ?? []).map((x: { label: string; link: string | null }) => ({
+            label: x.label,
+            link: x.link ?? "",
+            showLinkInput: !!(x.link && x.link.trim())
+          }))
+          setWhatIDidMoreItems(items.length ? items : [{ label: "", link: "", showLinkInput: false }])
           const mistakes: MistakeItemForm[] = (r.review.mistakeItems ?? []).map((m: { description: string; fixed: boolean; reason: string | null; isNewThisWeek: boolean }) => ({
             description: m.description,
             fixed: m.fixed,
@@ -91,7 +97,8 @@ export default function CheckRecordPage({
           }
           setTaskReviews(tr)
         } else {
-          setWhatIDidMoreItems([""])
+          setWhatIDidMoreItems([{ label: "", link: "", showLinkInput: false }])
+          // Automatically load mistakes from previous week record's non-fixed mistake items
           const prev = d.previousWeekMistakes ?? []
           setMistakeItems(
             prev.map((m: { description: string; reason: string }) => ({
@@ -142,12 +149,19 @@ export default function CheckRecordPage({
   }
 
   function addWhatIDidMore() {
-    setWhatIDidMoreItems((prev) => [...prev, ""])
+    setWhatIDidMoreItems((prev) => [...prev, { label: "", link: "", showLinkInput: false }])
   }
-  function setWhatIDidMore(i: number, value: string) {
+  function setWhatIDidMore(i: number, field: "label" | "link", value: string) {
     setWhatIDidMoreItems((prev) => {
       const next = [...prev]
-      next[i] = value
+      next[i] = { ...next[i], [field]: value }
+      return next
+    })
+  }
+  function showLinkInputFor(i: number) {
+    setWhatIDidMoreItems((prev) => {
+      const next = [...prev]
+      next[i] = { ...next[i], showLinkInput: true }
       return next
     })
   }
@@ -200,7 +214,9 @@ export default function CheckRecordPage({
     e.preventDefault()
     setSaving(true)
     const payload = {
-      whatIDidMoreItems: whatIDidMoreItems.map((s) => s.trim()).filter(Boolean),
+      whatIDidMoreItems: whatIDidMoreItems
+        .map((s) => ({ label: s.label.trim(), link: s.link.trim() || undefined }))
+        .filter((s) => s.label),
       mistakeItems: mistakeItems
         .filter((m) => m.description.trim())
         .map((m) => ({
@@ -224,7 +240,15 @@ export default function CheckRecordPage({
     if (res.ok) router.push(`/dashboard/records/${record.id}`)
   }
 
-  const displayedMistakes = mistakeItems
+  const previousWeekMistakeItems = mistakeItems.filter((m) => !m.isNewThisWeek)
+  const newThisWeekMistakeItems = mistakeItems.filter((m) => m.isNewThisWeek)
+
+  function indexOfMistakeItem(isNewThisWeek: boolean, displayIndex: number): number {
+    const indices = mistakeItems
+      .map((m, i) => (m.isNewThisWeek === isNewThisWeek ? i : -1))
+      .filter((i) => i >= 0)
+    return indices[displayIndex] ?? 0
+  }
 
   return (
     <div className="min-h-screen bg-zinc-50 dark:bg-zinc-900">
@@ -309,90 +333,166 @@ export default function CheckRecordPage({
                 + Add
               </button>
             </div>
-            <ul className="space-y-2">
-              {whatIDidMoreItems.map((label, i) => (
-                <li key={i} className="flex gap-2">
-                  <input
-                    type="text"
-                    value={label}
-                    onChange={(e) => setWhatIDidMore(i, e.target.value)}
-                    placeholder="What I did more..."
-                    className="flex-1 rounded-lg border border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-800 px-4 py-2 text-zinc-900 dark:text-zinc-100"
-                  />
-                  <button
-                    type="button"
-                    onClick={() => removeWhatIDidMore(i)}
-                    className="rounded-lg border border-zinc-300 dark:border-zinc-600 px-3 py-2 text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-700"
-                  >
-                    Remove
-                  </button>
+            <ul className="space-y-3">
+              {whatIDidMoreItems.map((item, i) => (
+                <li key={i} className="space-y-2">
+                  <div className="flex gap-2">
+                    <input
+                      type="text"
+                      value={item.label}
+                      onChange={(e) => setWhatIDidMore(i, "label", e.target.value)}
+                      placeholder="What I did more..."
+                      className="flex-1 rounded-lg border border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-800 px-4 py-2 text-zinc-900 dark:text-zinc-100"
+                    />
+                    {!item.showLinkInput ? (
+                      <button
+                        type="button"
+                        onClick={() => showLinkInputFor(i)}
+                        className="text-sm font-medium text-blue-600 hover:text-blue-700 shrink-0 self-center"
+                      >
+                        + Add link
+                      </button>
+                    ) : null}
+                    <button
+                      type="button"
+                      onClick={() => removeWhatIDidMore(i)}
+                      className="rounded-lg border border-zinc-300 dark:border-zinc-600 px-3 py-2 text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-700 shrink-0"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                  {item.showLinkInput && (
+                    <input
+                      type="url"
+                      value={item.link}
+                      onChange={(e) => setWhatIDidMore(i, "link", e.target.value)}
+                      placeholder="Link (optional)"
+                      className="w-full rounded-lg border border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-800 px-4 py-1.5 text-sm text-zinc-900 dark:text-zinc-100"
+                    />
+                  )}
                 </li>
               ))}
             </ul>
           </div>
 
           <div className="rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 p-6 space-y-4">
-            <div className="flex items-center justify-between">
-              <h2 className="font-medium text-zinc-900 dark:text-zinc-100">
-                Mistakes (previous week + new)
-              </h2>
-              <button
-                type="button"
-                onClick={addMistakeItem}
-                className="text-sm font-medium text-blue-600 hover:text-blue-700"
-              >
-                + Add mistake
-              </button>
-            </div>
-            <p className="text-sm text-zinc-500 dark:text-zinc-400">
-              From previous week: check Fixed when corrected; if not, it piles up with new mistakes. Each item has its own reason.
-            </p>
-            <ul className="space-y-4">
-              {displayedMistakes.map((m, i) => (
-                <li
-                  key={i}
-                  className="rounded-lg border border-zinc-200 dark:border-zinc-600 p-3 space-y-2"
+            <h2 className="font-medium text-zinc-900 dark:text-zinc-100">
+              Mistakes
+            </h2>
+
+            {previousWeekMistakeItems.length > 0 && (
+              <div className="space-y-3">
+                <p className="text-sm font-medium text-zinc-700 dark:text-zinc-300">
+                  Mistakes from previous week
+                </p>
+                <p className="text-xs text-zinc-500 dark:text-zinc-400">
+                  Check &quot;Fixed&quot; when corrected (registered as fixed). Leave unchecked to pile up with current week mistakes.
+                </p>
+                <ul className="space-y-3">
+                  {previousWeekMistakeItems.map((m, idx) => {
+                    const i = indexOfMistakeItem(false, idx)
+                    return (
+                      <li
+                        key={i}
+                        className="rounded-lg border border-zinc-200 dark:border-zinc-600 p-3 space-y-2"
+                      >
+                        <div className="flex gap-2 items-start">
+                          <span className="flex-1 text-zinc-700 dark:text-zinc-300 py-2">{m.description}</span>
+                          <label className="flex items-center gap-1.5 shrink-0 text-sm text-zinc-700 dark:text-zinc-300">
+                            <input
+                              type="checkbox"
+                              checked={m.fixed}
+                              onChange={(e) => setMistakeItem(i, "fixed", e.target.checked)}
+                              className="rounded border-zinc-300"
+                            />
+                            Fixed
+                          </label>
+                          <button
+                            type="button"
+                            onClick={() => removeMistakeItem(i)}
+                            className="text-zinc-500 hover:text-red-600 shrink-0"
+                          >
+                            Remove
+                          </button>
+                        </div>
+                        <div>
+                          <label className="block text-xs text-zinc-500 dark:text-zinc-400 mb-1">Reason</label>
+                          <input
+                            type="text"
+                            value={m.reason}
+                            onChange={(e) => setMistakeItem(i, "reason", e.target.value)}
+                            placeholder="Reason (e.g. why not fixed)"
+                            className="w-full rounded-lg border border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-800 px-3 py-1.5 text-sm text-zinc-900 dark:text-zinc-100"
+                          />
+                        </div>
+                      </li>
+                    )
+                  })}
+                </ul>
+              </div>
+            )}
+
+            <div className="space-y-3">
+              <div className="flex items-center justify-between">
+                <p className="text-sm font-medium text-zinc-700 dark:text-zinc-300">
+                  New mistakes this week
+                </p>
+                <button
+                  type="button"
+                  onClick={addMistakeItem}
+                  className="text-sm font-medium text-blue-600 hover:text-blue-700"
                 >
-                  <div className="flex gap-2 items-start">
-                    <input
-                      type="text"
-                      value={m.description}
-                      onChange={(e) => setMistakeItem(i, "description", e.target.value)}
-                      placeholder="Mistake description"
-                      className="flex-1 rounded-lg border border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-800 px-3 py-2 text-sm text-zinc-900 dark:text-zinc-100"
-                    />
-                    <label className="flex items-center gap-1.5 shrink-0 text-sm text-zinc-700 dark:text-zinc-300">
-                      <input
-                        type="checkbox"
-                        checked={m.fixed}
-                        onChange={(e) => setMistakeItem(i, "fixed", e.target.checked)}
-                        className="rounded border-zinc-300"
-                      />
-                      Fixed
-                    </label>
-                    <button
-                      type="button"
-                      onClick={() => removeMistakeItem(i)}
-                      className="text-zinc-500 hover:text-red-600 shrink-0"
+                  + Add mistake
+                </button>
+              </div>
+              <ul className="space-y-4">
+                {newThisWeekMistakeItems.map((m, idx) => {
+                  const i = indexOfMistakeItem(true, idx)
+                  return (
+                    <li
+                      key={i}
+                      className="rounded-lg border border-zinc-200 dark:border-zinc-600 p-3 space-y-2"
                     >
-                      Remove
-                    </button>
-                  </div>
-                  <div>
-                    <label className="block text-xs text-zinc-500 dark:text-zinc-400 mb-1">
-                      Reason
-                    </label>
-                    <input
-                      type="text"
-                      value={m.reason}
-                      onChange={(e) => setMistakeItem(i, "reason", e.target.value)}
-                      placeholder="Reason (e.g. why not fixed)"
-                      className="w-full rounded-lg border border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-800 px-3 py-1.5 text-sm text-zinc-900 dark:text-zinc-100"
-                    />
-                  </div>
-                </li>
-              ))}
-            </ul>
+                      <div className="flex gap-2 items-start">
+                        <input
+                          type="text"
+                          value={m.description}
+                          onChange={(e) => setMistakeItem(i, "description", e.target.value)}
+                          placeholder="Mistake description"
+                          className="flex-1 rounded-lg border border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-800 px-3 py-2 text-sm text-zinc-900 dark:text-zinc-100"
+                        />
+                        <label className="flex items-center gap-1.5 shrink-0 text-sm text-zinc-700 dark:text-zinc-300">
+                          <input
+                            type="checkbox"
+                            checked={m.fixed}
+                            onChange={(e) => setMistakeItem(i, "fixed", e.target.checked)}
+                            className="rounded border-zinc-300"
+                          />
+                          Fixed
+                        </label>
+                        <button
+                          type="button"
+                          onClick={() => removeMistakeItem(i)}
+                          className="text-zinc-500 hover:text-red-600 shrink-0"
+                        >
+                          Remove
+                        </button>
+                      </div>
+                      <div>
+                        <label className="block text-xs text-zinc-500 dark:text-zinc-400 mb-1">Reason</label>
+                        <input
+                          type="text"
+                          value={m.reason}
+                          onChange={(e) => setMistakeItem(i, "reason", e.target.value)}
+                          placeholder="Reason (e.g. why not fixed)"
+                          className="w-full rounded-lg border border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-800 px-3 py-1.5 text-sm text-zinc-900 dark:text-zinc-100"
+                        />
+                      </div>
+                    </li>
+                  )
+                })}
+              </ul>
+            </div>
           </div>
 
           <div className="flex gap-3">

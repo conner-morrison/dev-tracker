@@ -1,7 +1,7 @@
 import prisma from "@/lib/prisma"
 import { NextResponse } from "next/server"
 
-// GET: data for check form: record, current review (with whatIDidMore items, mistake items), previous week's unfixed mistakes
+// GET: data for check form: record, current review, and previous week's non-fixed mistakes (from previous week record's review)
 export async function GET(
   _req: Request,
   { params }: { params: Promise<{ id: string }> }

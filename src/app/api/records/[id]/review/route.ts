@@ -84,12 +84,14 @@ export async function PUT(
       }
     }
 
-    const whatIDidMoreItems = (body.whatIDidMoreItems || []) as string[]
+    const whatIDidMoreItems = (body.whatIDidMoreItems || []) as Array<{ label?: string; link?: string } | string>
     for (let i = 0; i < whatIDidMoreItems.length; i++) {
-      const label = String(whatIDidMoreItems[i] ?? "").trim()
+      const raw = whatIDidMoreItems[i]
+      const label = typeof raw === "string" ? raw.trim() : String(raw?.label ?? "").trim()
       if (!label) continue
+      const link = typeof raw === "object" && raw && "link" in raw ? String(raw.link ?? "").trim() || null : null
       await prisma.reviewWhatIDidMore.create({
-        data: { reviewId: review.id, order: i, label }
+        data: { reviewId: review.id, order: i, label, link }
       })
     }
 
