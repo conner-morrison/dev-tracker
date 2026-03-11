@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { use, useState, useEffect } from "react"
 import Link from "next/link"
 
 type Task = { id: string; label: string; order: number }
@@ -17,9 +17,14 @@ type Record = {
   review?: {
     whatIDidMore: string | null
     reason: string | null
-    mistakesCorrected: string | null
-    mistakesNotCorrected: string | null
-    newMistakesMade: string | null
+    whatIDidMoreItems: Array<{ id: string; order: number; label: string }>
+    mistakeItems: Array<{
+      id: string
+      description: string
+      fixed: boolean
+      reason: string | null
+      order: number
+    }>
     taskReviews: Array<{
       taskId: string
       done: boolean
@@ -34,13 +39,9 @@ export default function ViewRecordPage({
 }: {
   params: Promise<{ id: string }>
 }) {
+  const { id: resolvedId } = use(params)
   const [record, setRecord] = useState<Record | null>(null)
   const [loading, setLoading] = useState(true)
-  const [resolvedId, setResolvedId] = useState<string | null>(null)
-
-  useEffect(() => {
-    params.then((p) => setResolvedId(p.id))
-  }, [params])
 
   useEffect(() => {
     if (!resolvedId) return
@@ -134,36 +135,31 @@ export default function ViewRecordPage({
               <h2 className="text-sm font-medium text-zinc-700 dark:text-zinc-300">
                 Check result
               </h2>
-              {record.review.whatIDidMore && (
+              {record.review.whatIDidMoreItems?.length > 0 && (
                 <div>
                   <p className="text-xs text-zinc-500 dark:text-zinc-400 mb-1">What I did more</p>
-                  <p className="text-zinc-700 dark:text-zinc-300 whitespace-pre-wrap">
-                    {record.review.whatIDidMore}
-                  </p>
+                  <ul className="list-disc list-inside space-y-1 text-zinc-700 dark:text-zinc-300">
+                    {record.review.whatIDidMoreItems.map((item) => (
+                      <li key={item.id}>{item.label}</li>
+                    ))}
+                  </ul>
                 </div>
               )}
-              {record.review.mistakesCorrected && (
+              {record.review.mistakeItems?.length > 0 && (
                 <div>
-                  <p className="text-xs text-zinc-500 dark:text-zinc-400 mb-1">Mistakes corrected</p>
-                  <p className="text-zinc-700 dark:text-zinc-300 whitespace-pre-wrap">
-                    {record.review.mistakesCorrected}
-                  </p>
-                </div>
-              )}
-              {record.review.mistakesNotCorrected && (
-                <div>
-                  <p className="text-xs text-zinc-500 dark:text-zinc-400 mb-1">Mistakes not corrected</p>
-                  <p className="text-zinc-700 dark:text-zinc-300 whitespace-pre-wrap">
-                    {record.review.mistakesNotCorrected}
-                  </p>
-                </div>
-              )}
-              {record.review.newMistakesMade && (
-                <div>
-                  <p className="text-xs text-zinc-500 dark:text-zinc-400 mb-1">New mistakes made</p>
-                  <p className="text-zinc-700 dark:text-zinc-300 whitespace-pre-wrap">
-                    {record.review.newMistakesMade}
-                  </p>
+                  <p className="text-xs text-zinc-500 dark:text-zinc-400 mb-2">Mistakes</p>
+                  <ul className="space-y-2">
+                    {record.review.mistakeItems.map((m) => (
+                      <li key={m.id} className="rounded border border-zinc-200 dark:border-zinc-600 p-2">
+                        <span className={m.fixed ? "text-zinc-700 dark:text-zinc-300" : "text-zinc-600 dark:text-zinc-400"}>
+                          {m.fixed ? "✓ Fixed" : "○ Not fixed"}: {m.description}
+                        </span>
+                        {m.reason && (
+                          <p className="text-sm text-zinc-500 dark:text-zinc-400 mt-1 ml-4">Reason: {m.reason}</p>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
                 </div>
               )}
               {record.review.reason && (

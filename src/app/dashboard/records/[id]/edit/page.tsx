@@ -1,6 +1,6 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { use, useState, useEffect } from "react"
 import { useRouter } from "next/navigation"
 import Link from "next/link"
 
@@ -22,20 +22,16 @@ export default function EditRecordPage({
 }: {
   params: Promise<{ id: string }>
 }) {
+  const { id: resolvedId } = use(params)
   const router = useRouter()
   const [record, setRecord] = useState<Record | null>(null)
   const [loading, setLoading] = useState(true)
-  const [resolvedId, setResolvedId] = useState<string | null>(null)
 
   const [weekEndDate, setWeekEndDate] = useState("")
   const [tasks, setTasks] = useState<string[]>([])
   const [previousMistakeIds, setPreviousMistakeIds] = useState<string[]>([])
   const [unfixedMistakes, setUnfixedMistakes] = useState<Mistake[]>([])
   const [saving, setSaving] = useState(false)
-
-  useEffect(() => {
-    params.then((p) => setResolvedId(p.id))
-  }, [params])
 
   useEffect(() => {
     if (!resolvedId) return

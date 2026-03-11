@@ -29,68 +29,120 @@ export async function PUT(
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
-  const { id: recordId } = await params
-  const body = await req.json()
+    const { id: recordId } = await params
+    const body = await req.json()
 
-  const existing = await prisma.recordReview.findUnique({ where: { recordId } })
+    const existing = await prisma.recordReview.findUnique({ where: { recordId } })
 
-  const data = {
-    whatIDidMore: body.whatIDidMore?.trim() || null,
-    reason: body.reason?.trim() || null,
-    mistakesCorrected: body.mistakesCorrected?.trim() || null,
-    mistakesNotCorrected: body.mistakesNotCorrected?.trim() || null,
-    newMistakesMade: body.newMistakesMade?.trim() || null
-  }
+    const data = {
+      whatIDidMore: null as string | null,
+      reason: body.reason?.trim() || null,
+      mistakesCorrected: null as string | null,
+      mistakesNotCorrected: null as string | null,
+      newMistakesMade: null as string | null
+    }
 
-  if (existing) {
-    await prisma.recordTaskReview.deleteMany({ where: { reviewId: existing.id } })
-    await prisma.recordReview.update({
-      where: { id: existing.id },
-      data
-    })
-  } else {
-    await prisma.recordReview.create({
-      data: {
-        recordId,
-        ...data
-      }
-    })
-  }
-
-  const taskReviews = (body.taskReviews || []) as Array<{
-    taskId: string
-    done: boolean
-    links: string[]
-  }>
-
-  const review = await prisma.recordReview.findUnique({
-    where: { recordId }
-  })
-  if (!review) return NextResponse.json({ error: "Review not found" }, { status: 500 })
-
-  for (const tr of taskReviews) {
-    const created = await prisma.recordTaskReview.create({
-      data: {
-        reviewId: review.id,
-        taskId: tr.taskId,
-        done: !!tr.done
-      }
-    })
-    if (tr.links?.length) {
-      await prisma.taskReviewLink.createMany({
-        data: tr.links.map((url: string) => ({ taskReviewId: created.id, url: String(url).trim() }))
+    if (existing) {
+      await prisma.recordTaskReview.deleteMany({ where: { reviewId: existing.id } })
+      await prisma.reviewWhatIDidMore.deleteMany({ where: { reviewId: existing.id } })
+      await prisma.reviewMistakeItem.deleteMany({ where: { reviewId: existing.id } })
+      await prisma.recordReview.update({
+        where: { id: existing.id },
+        data
+      })
+    } else {
+      await prisma.recordReview.create({
+        data: {
+          recordId,
+          ...data
+        }
       })
     }
-  }
 
-  const updated = await prisma.recordReview.findUnique({
-    where: { recordId },
-    include: {
-      taskReviews: { include: { task: true, links: true } }
+    const review = await prisma.recordReview.findUnique({
+      where: { recordId }
+    })
+    if (!review) return NextResponse.json({ error: "Review not found" }, { status: 500 })
+
+    const taskReviews = (body.taskReviews || []) as Array<{
+      taskId: string
+      done: boolean
+      links: string[]
+    }>
+    for (const tr of taskReviews) {
+      const created = await prisma.recordTaskReview.create({
+        data: {
+          reviewId: review.id,
+          taskId: tr.taskId,
+          done: !!tr.done
+        }
+      })
+      if (tr.links?.length) {
+        await prisma.taskReviewLink.createMany({
+          data: tr.links.map((url: string) => ({ taskReviewId: created.id, url: String(url).trim() }))
+        })
+      }
     }
-  })
 
-  return NextResponse.json(updated)
+    const whatIDidMoreItems = (body.whatIDidMoreItems || []) as string[]
+    for (let i = 0; i < whatIDidMoreItems.length; i++) {
+      const label = String(whatIDidMoreItems[i] ?? "").trim()
+      if (!label) continue
+      await prisma.reviewWhatIDidMore.create({
+        data: { reviewId: review.id, order: i, label }
+      })
+    }
+
+    const mistakeItems = (body.mistakeItems || []) as Array<{
+      description: string
+      fixed: boolean
+      reason: string
+      isNewThisWeek: boolean
+    }>
+    for (let i = 0; i < mistakeItems.length; i++) {
+      const m = mistakeItems[i]
+      const description = String(m?.description ?? "").trim()
+      if (!description) continue
+      const fixed = !!m?.fixed
+      const reason = m?.reason != null ? String(m.reason).trim() : null
+      const isNewThisWeek = !!m?.isNewThisWeek
+
+      const item = await prisma.reviewMistakeItem.create({
+        data: {
+          reviewId: review.id,
+          description,
+          fixed,
+          reason: reason || null,
+          order: i,
+          isNewThisWeek
+        }
+      })
+
+      const mistake = await prisma.mistake.findFirst({
+        where: { description }
+      })
+      if (mistake) {
+        await prisma.mistake.update({
+          where: { id: mistake.id },
+          data: { fixed }
+        })
+      } else {
+        await prisma.mistake.create({
+          data: { description, fixed }
+        })
+      }
+    }
+
+    const updated = await prisma.recordReview.findUnique({
+      where: { recordId },
+      include: {
+        taskReviews: { include: { task: true, links: true } },
+        whatIDidMoreItems: { orderBy: { order: "asc" } },
+        mistakeItems: { orderBy: { order: "asc" } }
+      }
+    })
+
+    return NextResponse.json(updated)
   } catch {
     return NextResponse.json(
       { error: "Database unavailable. Is PostgreSQL running on localhost:5432?" },

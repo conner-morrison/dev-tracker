@@ -69,7 +69,9 @@ model RecordReview {
   createdAt           DateTime @default(now())
   updatedAt           DateTime @updatedAt
 
-  taskReviews RecordTaskReview[]
+  taskReviews     RecordTaskReview[]
+  whatIDidMoreItems ReviewWhatIDidMore[]
+  mistakeItems    ReviewMistakeItem[]
 }
 
 model RecordTaskReview {
@@ -88,4 +90,26 @@ model TaskReviewLink {
   taskReviewId  String
   taskReview    RecordTaskReview @relation(fields: [taskReviewId], references: [id], onDelete: Cascade)
   url           String
+}
+
+// "What I did more" list items (like tasks in new record form); each can have an optional link
+model ReviewWhatIDidMore {
+  id       String   @id @default(cuid())
+  reviewId String
+  review   RecordReview @relation(fields: [reviewId], references: [id], onDelete: Cascade)
+  order    Int      @default(0)
+  label    String   @db.Text
+  link     String?  // optional URL
+}
+
+// Mistake item in a review: from previous week or new this week; each has Fixed + reason
+model ReviewMistakeItem {
+  id           String   @id @default(cuid())
+  reviewId     String
+  review       RecordReview @relation(fields: [reviewId], references: [id], onDelete: Cascade)
+  description  String   @db.Text
+  fixed        Boolean  @default(false)
+  reason       String?  @db.Text
+  order        Int      @default(0)
+  isNewThisWeek Boolean @default(false) // true = added with + this week, false = from previous week
 }

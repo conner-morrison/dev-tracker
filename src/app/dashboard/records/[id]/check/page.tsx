@@ -1,23 +1,16 @@
 "use client"
 
-import { useState, useEffect } from "react"
+import { use, useState, useEffect } from "react"
 import { useRouter } from "next/navigation"
 import Link from "next/link"
 
 type Task = { id: string; label: string; order: number }
-type TaskReview = { taskId: string; done: boolean; links: { url: string }[] }
 type Record = {
   id: string
   title: string
   tasks: Task[]
-  previousMistakes: { id: string; mistake: { id: string; description: string } }[]
   review?: {
     id: string
-    whatIDidMore: string | null
-    reason: string | null
-    mistakesCorrected: string | null
-    mistakesNotCorrected: string | null
-    newMistakesMade: string | null
     taskReviews: Array<{
       id: string
       taskId: string
@@ -25,7 +18,23 @@ type Record = {
       task: Task
       links: { id: string; url: string }[]
     }>
+    whatIDidMoreItems: Array<{ id: string; order: number; label: string }>
+    mistakeItems: Array<{
+      id: string
+      description: string
+      fixed: boolean
+      reason: string | null
+      order: number
+      isNewThisWeek: boolean
+    }>
   }
+}
+
+type MistakeItemForm = {
+  description: string
+  fixed: boolean
+  reason: string
+  isNewThisWeek: boolean
 }
 
 export default function CheckRecordPage({
@@ -33,41 +42,48 @@ export default function CheckRecordPage({
 }: {
   params: Promise<{ id: string }>
 }) {
+  const { id: resolvedId } = use(params)
   const router = useRouter()
   const [record, setRecord] = useState<Record | null>(null)
+  const [previousWeekMistakes, setPreviousWeekMistakes] = useState<Array<{ description: string; reason: string }>>([])
   const [loading, setLoading] = useState(true)
-  const [resolvedId, setResolvedId] = useState<string | null>(null)
 
-  const [whatIDidMore, setWhatIDidMore] = useState("")
-  const [reason, setReason] = useState("")
-  const [mistakesCorrected, setMistakesCorrected] = useState("")
-  const [mistakesNotCorrected, setMistakesNotCorrected] = useState("")
-  const [newMistakesMade, setNewMistakesMade] = useState("")
+  const [whatIDidMoreItems, setWhatIDidMoreItems] = useState<string[]>([""])
+  const [mistakeItems, setMistakeItems] = useState<MistakeItemForm[]>([])
   const [taskReviews, setTaskReviews] = useState<Record<string, { done: boolean; links: string[] }>>({})
   const [saving, setSaving] = useState(false)
-
-  useEffect(() => {
-    params.then((p) => setResolvedId(p.id))
-  }, [params])
+  const [loadError, setLoadError] = useState<string | null>(null)
 
   useEffect(() => {
     if (!resolvedId) return
-    fetch(`/api/records/${resolvedId}`)
-      .then((r) => r.json())
+    setLoadError(null)
+    fetch(`/api/records/${resolvedId}/check-form`)
+      .then((r) => {
+        if (!r.ok) return r.json().then((d) => ({ error: d?.error ?? "Request failed", detail: d?.detail }))
+        return r.json()
+      })
       .then((d) => {
         if (d.error) {
           setRecord(null)
+          setLoadError(d.detail ? `${d.error}: ${d.detail}` : d.error)
           return
         }
-        setRecord(d)
-        if (d.review) {
-          setWhatIDidMore(d.review.whatIDidMore ?? "")
-          setReason(d.review.reason ?? "")
-          setMistakesCorrected(d.review.mistakesCorrected ?? "")
-          setMistakesNotCorrected(d.review.mistakesNotCorrected ?? "")
-          setNewMistakesMade(d.review.newMistakesMade ?? "")
+        setRecord(d.record)
+        setPreviousWeekMistakes(d.previousWeekMistakes ?? [])
+
+        const r = d.record
+        if (r?.review) {
+          const items = (r.review.whatIDidMoreItems ?? []).map((x: { label: string }) => x.label)
+          setWhatIDidMoreItems(items.length ? items : [""])
+          const mistakes: MistakeItemForm[] = (r.review.mistakeItems ?? []).map((m: { description: string; fixed: boolean; reason: string | null; isNewThisWeek: boolean }) => ({
+            description: m.description,
+            fixed: m.fixed,
+            reason: m.reason ?? "",
+            isNewThisWeek: m.isNewThisWeek
+          }))
+          setMistakeItems(mistakes.length ? mistakes : [])
           const tr: Record<string, { done: boolean; links: string[] }> = {}
-          for (const trItem of d.review.taskReviews || []) {
+          for (const trItem of r.review.taskReviews || []) {
             tr[trItem.taskId] = {
               done: trItem.done,
               links: (trItem.links || []).map((l: { url: string }) => l.url)
@@ -75,8 +91,18 @@ export default function CheckRecordPage({
           }
           setTaskReviews(tr)
         } else {
+          setWhatIDidMoreItems([""])
+          const prev = d.previousWeekMistakes ?? []
+          setMistakeItems(
+            prev.map((m: { description: string; reason: string }) => ({
+              description: m.description,
+              fixed: false,
+              reason: m.reason ?? "",
+              isNewThisWeek: false
+            }))
+          )
           const tr: Record<string, { done: boolean; links: string[] }> = {}
-          for (const t of d.tasks || []) {
+          for (const t of r?.tasks || []) {
             tr[t.id] = { done: false, links: [] }
           }
           setTaskReviews(tr)
@@ -105,7 +131,7 @@ export default function CheckRecordPage({
           <p className="text-zinc-500">Loading...</p>
         ) : (
           <div className="text-center">
-            <p className="text-zinc-500 mb-4">Record not found.</p>
+            <p className="text-zinc-500 mb-4">{loadError || "Record not found."}</p>
             <Link href="/dashboard" className="text-blue-600 hover:underline">
               Back to Dashboard
             </Link>
@@ -115,63 +141,90 @@ export default function CheckRecordPage({
     )
   }
 
+  function addWhatIDidMore() {
+    setWhatIDidMoreItems((prev) => [...prev, ""])
+  }
+  function setWhatIDidMore(i: number, value: string) {
+    setWhatIDidMoreItems((prev) => {
+      const next = [...prev]
+      next[i] = value
+      return next
+    })
+  }
+  function removeWhatIDidMore(i: number) {
+    if (whatIDidMoreItems.length <= 1) return
+    setWhatIDidMoreItems((prev) => prev.filter((_, j) => j !== i))
+  }
+
+  function addMistakeItem() {
+    setMistakeItems((prev) => [...prev, { description: "", fixed: false, reason: "", isNewThisWeek: true }])
+  }
+  function setMistakeItem(i: number, field: keyof MistakeItemForm, value: string | boolean) {
+    setMistakeItems((prev) => {
+      const next = [...prev]
+      next[i] = { ...next[i], [field]: value }
+      return next
+    })
+  }
+  function removeMistakeItem(i: number) {
+    setMistakeItems((prev) => prev.filter((_, j) => j !== i))
+  }
+
   function setTaskDone(taskId: string, done: boolean) {
     setTaskReviews((prev) => ({
       ...prev,
       [taskId]: { ...(prev[taskId] ?? { done: false, links: [] }), done }
     }))
   }
-
   function setTaskLinks(taskId: string, links: string[]) {
     setTaskReviews((prev) => ({
       ...prev,
       [taskId]: { ...(prev[taskId] ?? { done: false, links: [] }), links }
     }))
   }
-
   function addLink(taskId: string) {
     const current = taskReviews[taskId]?.links ?? []
     setTaskLinks(taskId, [...current, ""])
   }
-
   function setLink(taskId: string, index: number, url: string) {
     const current = taskReviews[taskId]?.links ?? []
     const next = [...current]
     next[index] = url
     setTaskLinks(taskId, next)
   }
-
   function removeLink(taskId: string, index: number) {
-    const current = taskReviews[taskId]?.links ?? []
-    setTaskLinks(
-      taskId,
-      current.filter((_, i) => i !== index)
-    )
+    setTaskLinks(taskId, (taskReviews[taskId]?.links ?? []).filter((_, i) => i !== index))
   }
 
   async function submit(e: React.FormEvent) {
     e.preventDefault()
     setSaving(true)
     const payload = {
-      whatIDidMore: whatIDidMore.trim() || null,
-      reason: reason.trim() || null,
-      mistakesCorrected: mistakesCorrected.trim() || null,
-      mistakesNotCorrected: mistakesNotCorrected.trim() || null,
-      newMistakesMade: newMistakesMade.trim() || null,
+      whatIDidMoreItems: whatIDidMoreItems.map((s) => s.trim()).filter(Boolean),
+      mistakeItems: mistakeItems
+        .filter((m) => m.description.trim())
+        .map((m) => ({
+          description: m.description.trim(),
+          fixed: m.fixed,
+          reason: m.reason.trim() || null,
+          isNewThisWeek: m.isNewThisWeek
+        })),
       taskReviews: record.tasks.map((t) => ({
         taskId: t.id,
         done: taskReviews[t.id]?.done ?? false,
         links: (taskReviews[t.id]?.links ?? []).filter((u) => u.trim())
       }))
     }
-    await fetch(`/api/records/${record.id}/review`, {
+    const res = await fetch(`/api/records/${record.id}/review`, {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload)
     })
     setSaving(false)
-    router.push(`/dashboard/records/${record.id}`)
+    if (res.ok) router.push(`/dashboard/records/${record.id}`)
   }
+
+  const displayedMistakes = mistakeItems
 
   return (
     <div className="min-h-screen bg-zinc-50 dark:bg-zinc-900">
@@ -205,18 +258,13 @@ export default function CheckRecordPage({
                     onChange={(e) => setTaskDone(t.id, e.target.checked)}
                     className="rounded border-zinc-300"
                   />
-                  <label
-                    htmlFor={`done-${t.id}`}
-                    className="text-zinc-700 dark:text-zinc-300"
-                  >
+                  <label htmlFor={`done-${t.id}`} className="text-zinc-700 dark:text-zinc-300">
                     {t.label}
                   </label>
                 </div>
                 <div className="pl-6 space-y-2">
                   <div className="flex items-center gap-2">
-                    <span className="text-sm text-zinc-500 dark:text-zinc-400">
-                      Links
-                    </span>
+                    <span className="text-sm text-zinc-500 dark:text-zinc-400">Links</span>
                     <button
                       type="button"
                       onClick={() => addLink(t.id)}
@@ -249,64 +297,102 @@ export default function CheckRecordPage({
           </div>
 
           <div className="rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 p-6 space-y-4">
-            <h2 className="font-medium text-zinc-900 dark:text-zinc-100">
-              Review
-            </h2>
-            <div>
-              <label className="block text-sm text-zinc-600 dark:text-zinc-400 mb-1">
+            <div className="flex items-center justify-between">
+              <h2 className="font-medium text-zinc-900 dark:text-zinc-100">
                 What I did more
-              </label>
-              <textarea
-                value={whatIDidMore}
-                onChange={(e) => setWhatIDidMore(e.target.value)}
-                rows={3}
-                className="w-full rounded-lg border border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-800 px-4 py-2 text-zinc-900 dark:text-zinc-100"
-              />
+              </h2>
+              <button
+                type="button"
+                onClick={addWhatIDidMore}
+                className="text-sm font-medium text-blue-600 hover:text-blue-700"
+              >
+                + Add
+              </button>
             </div>
-            <div>
-              <label className="block text-sm text-zinc-600 dark:text-zinc-400 mb-1">
-                Mistakes I corrected
-              </label>
-              <textarea
-                value={mistakesCorrected}
-                onChange={(e) => setMistakesCorrected(e.target.value)}
-                rows={2}
-                className="w-full rounded-lg border border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-800 px-4 py-2 text-zinc-900 dark:text-zinc-100"
-              />
+            <ul className="space-y-2">
+              {whatIDidMoreItems.map((label, i) => (
+                <li key={i} className="flex gap-2">
+                  <input
+                    type="text"
+                    value={label}
+                    onChange={(e) => setWhatIDidMore(i, e.target.value)}
+                    placeholder="What I did more..."
+                    className="flex-1 rounded-lg border border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-800 px-4 py-2 text-zinc-900 dark:text-zinc-100"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => removeWhatIDidMore(i)}
+                    className="rounded-lg border border-zinc-300 dark:border-zinc-600 px-3 py-2 text-zinc-600 dark:text-zinc-400 hover:bg-zinc-100 dark:hover:bg-zinc-700"
+                  >
+                    Remove
+                  </button>
+                </li>
+              ))}
+            </ul>
+          </div>
+
+          <div className="rounded-lg border border-zinc-200 dark:border-zinc-700 bg-white dark:bg-zinc-800 p-6 space-y-4">
+            <div className="flex items-center justify-between">
+              <h2 className="font-medium text-zinc-900 dark:text-zinc-100">
+                Mistakes (previous week + new)
+              </h2>
+              <button
+                type="button"
+                onClick={addMistakeItem}
+                className="text-sm font-medium text-blue-600 hover:text-blue-700"
+              >
+                + Add mistake
+              </button>
             </div>
-            <div>
-              <label className="block text-sm text-zinc-600 dark:text-zinc-400 mb-1">
-                Mistakes I did not correct
-              </label>
-              <textarea
-                value={mistakesNotCorrected}
-                onChange={(e) => setMistakesNotCorrected(e.target.value)}
-                rows={2}
-                className="w-full rounded-lg border border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-800 px-4 py-2 text-zinc-900 dark:text-zinc-100"
-              />
-            </div>
-            <div>
-              <label className="block text-sm text-zinc-600 dark:text-zinc-400 mb-1">
-                New mistakes I made
-              </label>
-              <textarea
-                value={newMistakesMade}
-                onChange={(e) => setNewMistakesMade(e.target.value)}
-                rows={2}
-                className="w-full rounded-lg border border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-800 px-4 py-2 text-zinc-900 dark:text-zinc-100"
-              />
-            </div>
-            <div>
-              <label className="block text-sm text-zinc-600 dark:text-zinc-400 mb-1">
-                Reason (e.g. why something was not done)
-              </label>
-              <textarea
-                value={reason}
-                onChange={(e) => setReason(e.target.value)}
-                rows={2}
-                className="w-full rounded-lg border border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-800 px-4 py-2 text-zinc-900 dark:text-zinc-100"
-              />
-            </div>
+            <p className="text-sm text-zinc-500 dark:text-zinc-400">
+              From previous week: check Fixed when corrected; if not, it piles up with new mistakes. Each item has its own reason.
+            </p>
+            <ul className="space-y-4">
+              {displayedMistakes.map((m, i) => (
+                <li
+                  key={i}
+                  className="rounded-lg border border-zinc-200 dark:border-zinc-600 p-3 space-y-2"
+                >
+                  <div className="flex gap-2 items-start">
+                    <input
+                      type="text"
+                      value={m.description}
+                      onChange={(e) => setMistakeItem(i, "description", e.target.value)}
+                      placeholder="Mistake description"
+                      className="flex-1 rounded-lg border border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-800 px-3 py-2 text-sm text-zinc-900 dark:text-zinc-100"
+                    />
+                    <label className="flex items-center gap-1.5 shrink-0 text-sm text-zinc-700 dark:text-zinc-300">
+                      <input
+                        type="checkbox"
+                        checked={m.fixed}
+                        onChange={(e) => setMistakeItem(i, "fixed", e.target.checked)}
+                        className="rounded border-zinc-300"
+                      />
+                      Fixed
+                    </label>
+                    <button
+                      type="button"
+                      onClick={() => removeMistakeItem(i)}
+                      className="text-zinc-500 hover:text-red-600 shrink-0"
+                    >
+                      Remove
+                    </button>
+                  </div>
+                  <div>
+                    <label className="block text-xs text-zinc-500 dark:text-zinc-400 mb-1">
+                      Reason
+                    </label>
+                    <input
+                      type="text"
+                      value={m.reason}
+                      onChange={(e) => setMistakeItem(i, "reason", e.target.value)}
+                      placeholder="Reason (e.g. why not fixed)"
+                      className="w-full rounded-lg border border-zinc-300 dark:border-zinc-600 bg-white dark:bg-zinc-800 px-3 py-1.5 text-sm text-zinc-900 dark:text-zinc-100"
+                    />
+                  </div>
+                </li>
+              ))}
+            </ul>
           </div>
 
           <div className="flex gap-3">

@@ -12,14 +12,25 @@ export async function GET(
       include: {
         tasks: { orderBy: { order: "asc" } },
         previousMistakes: { include: { mistake: true } },
-        review: { include: { taskReviews: { include: { task: true, links: true } } } }
+        review: {
+          include: {
+            taskReviews: { include: { task: true, links: true } },
+            whatIDidMoreItems: { orderBy: { order: "asc" } },
+            mistakeItems: { orderBy: { order: "asc" } }
+          }
+        }
       }
     })
     if (!record) return NextResponse.json({ error: "Not found" }, { status: 404 })
     return NextResponse.json(record)
-  } catch {
+  } catch (err) {
+    console.error("[records GET]", err)
+    const message = err instanceof Error ? err.message : String(err)
     return NextResponse.json(
-      { error: "Database unavailable. Is PostgreSQL running on localhost:5432?" },
+      {
+        error: "Database error",
+        detail: process.env.NODE_ENV === "development" ? message : undefined
+      },
       { status: 503 }
     )
   }
